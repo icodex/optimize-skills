@@ -9,7 +9,9 @@ on:
 jobs:
   offline:
     name: Offline checks
-    runs-on: ubuntu-latest
+    # This repository's runner declares the label "hackintosh" on a macOS host.
+    # "ubuntu-latest" would never be scheduled here.
+    runs-on: hackintosh
     steps:
       # The format check compares the directory name with the skill name, so the
       # checkout path must be the skill's own name, not whatever the runner or a
@@ -25,7 +27,7 @@ jobs:
 
   format:
     name: Skill format (skills-ref)
-    runs-on: ubuntu-latest
+    runs-on: hackintosh
     steps:
       - uses: actions/checkout@v4
         with:
