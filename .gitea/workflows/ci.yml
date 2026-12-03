@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline:
+    name: Offline checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # No network beyond checkout: unit tests, installer tests and static checks.
+      - name: Run offline checks
+        run: bash tools/ci.sh
+
+  format:
+    name: Skill format (skills-ref)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # uv is installed directly rather than through a third-party action, so
+      # this job does not depend on the instance proxying that action.
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Validate the skill format
+        # Exit 2 (validator unavailable or crashed) fails the job on purpose:
+        # a missing tool must never be read as a passing verdict.
+        run: python3 tools/check_spec.py .
