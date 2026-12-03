@@ -155,6 +155,18 @@ bash tools/ci.sh --list     # print the discovered test files
 
 `tools/ci.sh` discovers `tests/test_*.py` automatically, so a new test file needs no edit here or in `.gitea/workflows/ci.yml`. It exits 2 when no test file exists rather than reporting a pass with nothing to run.
 
+`tests/test_check_spec.py` holds two tiers:
+
+- stub cases that exercise the exit-code mapping offline
+- real-validator cases that call the actual `skills-ref`; they **skip** when it is unavailable
+
+CI's format job runs the same file with `REQUIRE_REAL_VALIDATOR=1`, which turns that skip into a failure, so the job cannot pass by only exercising the stub.
+
+```bash
+# Run the real-validator cases locally (needs uv or skills-ref on PATH)
+REQUIRE_REAL_VALIDATOR=1 python3 -m unittest discover -s tests -p 'test_check_spec.py'
+```
+
 Run a single suite directly:
 
 ```bash

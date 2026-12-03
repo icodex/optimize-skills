@@ -45,3 +45,11 @@ jobs:
         # Exit 2 (validator unavailable or crashed) fails the job on purpose:
         # a missing tool must never be read as a passing verdict.
         run: python3 tools/check_spec.py .
+
+      - name: Run real-validator integration tests
+        working-directory: optimize-skills
+        # These tests skip when skills-ref is missing; REQUIRE_REAL_VALIDATOR turns
+        # that skip into a failure so this job cannot pass on the stub path.
+        env:
+          REQUIRE_REAL_VALIDATOR: "1"
+        run: python3 -m unittest discover -s tests -p 'test_check_spec.py'

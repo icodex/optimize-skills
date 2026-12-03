@@ -1,11 +1,14 @@
-"""Offline tests for tools/check_spec.py exit-code mapping.
+"""Tests for tools/check_spec.py.
 
-The real validator needs the network, so these use a stub via
-SKILL_SPEC_VALIDATOR; the fetch path is exercised only when explicitly run.
+`CheckSpecTestCase` covers exit-code mapping offline through a stub.
+`RealValidatorTestCase` exercises the actual agentskills.io validator; it skips
+when that validator is unavailable, so offline runs report the skip instead of
+pretending the real path was tested.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +19,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "check_spec.py"
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from audit_metrics import audit_target  # noqa: E402
+from check_spec import resolve_validator  # noqa: E402
+
+# A user-supplied override means the stub path, not the real validator.
+REAL_VALIDATOR = None if os.environ.get("SKILL_SPEC_VALIDATOR") else resolve_validator()
 
 STUB = textwrap.dedent(
     """
@@ -116,6 +127,110 @@ class CheckSpecTestCase(unittest.TestCase):
         bad = self.skill("bad-skill", "---\nname: BAD_NAME\n---\n")
         proc = self.run_check(str(self.root / "absent"), str(bad))
         self.assertEqual(1, proc.returncode, proc.stdout + proc.stderr)
+
+
+NO_REAL_VALIDATOR = "real skills-ref unavailable; install uv or put skills-ref on PATH"
+REQUIRE_REAL = os.environ.get("REQUIRE_REAL_VALIDATOR") == "1"
+
+
+@unittest.skipUnless(REQUIRE_REAL, "set REQUIRE_REAL_VALIDATOR=1 where the validator must exist")
+class RealValidatorRequiredTestCase(unittest.TestCase):
+    """Fails instead of skipping when CI claims the real validator is present."""
+
+    def test_validator_is_available(self) -> None:
+        self.assertIsNotNone(REAL_VALIDATOR, NO_REAL_VALIDATOR)
+
+
+@unittest.skipUnless(REAL_VALIDATOR, NO_REAL_VALIDATOR)
+class RealValidatorTestCase(unittest.TestCase):
+    """Behaviours that only the real validator can prove.
+
+    These assert the properties the wrapper relies on, not the validator's
+    wording, so an upstream message change does not break them.
+    """
+
+    TIMEOUT = 180
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def skill(self, name: str, description: str, quoted: bool) -> Path:
+        target = self.root / name
+        target.mkdir()
+        value = f'"{description}"' if quoted else description
+        (target / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: {value}\n---\n\nbody\n", encoding="utf-8"
+        )
+        return target
+
+    def run_raw(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*REAL_VALIDATOR, *args],
+            capture_output=True,
+            text=True,
+            timeout=self.TIMEOUT,
+        )
+
+    def test_accepts_a_valid_skill(self) -> None:
+        target = self.skill("valid-skill", "A description long enough to be meaningful.", True)
+        proc = self.run_raw("validate", str(target))
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("Valid skill", proc.stdout)
+
+    def test_rejects_invalid_frontmatter(self) -> None:
+        target = self.root / "invalid-skill"
+        target.mkdir()
+        (target / "SKILL.md").write_text(
+            '---\nname: Invalid_Name\ndescription: ""\n---\n\nbody\n', encoding="utf-8"
+        )
+        proc = self.run_raw("validate", str(target))
+        self.assertEqual(1, proc.returncode, proc.stdout + proc.stderr)
+        combined = (proc.stdout + proc.stderr).lower()
+        self.assertIn("name", combined)
+        self.assertIn("description", combined)
+
+    def test_wrapper_validates_a_relative_dot_target(self) -> None:
+        # skills-ref derives the expected directory name from the path string, so
+        # "." previously produced a spurious name mismatch. The wrapper resolves it.
+        target = self.skill("dot-target", "A description long enough to be meaningful.", True)
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        env.pop("SKILL_SPEC_VALIDATOR", None)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "."],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=target,
+            timeout=self.TIMEOUT,
+        )
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+
+    def test_unquoted_hash_truncation_matches_the_local_checker(self) -> None:
+        """The real YAML loader and audit_metrics must agree on the truncation."""
+        description = "Use only for a single #RRGGBB color, not advice."
+        expected_full = description
+        expected_truncated = "Use only for a single"
+
+        quoted = self.skill("quoted-skill", description, quoted=True)
+        unquoted = self.skill("unquoted-skill", description, quoted=False)
+
+        for target, expected in ((quoted, expected_full), (unquoted, expected_truncated)):
+            proc = self.run_raw("read-properties", str(target))
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            self.assertEqual(expected, json.loads(proc.stdout)["description"])
+
+            report = audit_target(str(target))
+            warnings = [
+                w for w in report["frontmatter"]["warnings"]
+                if w.startswith("frontmatter_inline_comment")
+            ]
+            if expected == expected_truncated:
+                self.assertEqual(1, len(warnings), warnings)
+                self.assertIn(expected_truncated, warnings[0])
+            else:
+                self.assertEqual([], warnings)
 
 
 if __name__ == "__main__":
