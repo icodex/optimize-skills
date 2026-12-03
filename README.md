@@ -1,0 +1,128 @@
+# Optimize Skills
+
+Audit and restructure Agent Skill bundles for spec compliance, accurate triggering, and reliable execution. The workflow reports ranked findings first and edits only after approval.
+
+Use this skill for a `SKILL.md` file or a single skill directory with its references and scripts. It is not a general-purpose README, documentation, or code-comment editor.
+
+## Requirements
+
+- A local checkout of this repository and an agent host that supports Agent Skills.
+- **Installation:** Bash 3.2 or later and standard Unix file utilities (`cp`, `find`, `mv`, `mktemp`, `cmp`, `readlink`, `grep`, `mkdir`, `rm`, `dirname`). No rsync, package manager, network access, or sudo is needed by the installer.
+- **Skill execution:** Python 3.10 or later for the standard-library-only metrics tool, plus the host's file-reading, editing, and command-execution capabilities.
+
+The installer targets Unix environments. Native Windows shells are not supported; use a compatible Unix environment such as WSL. Host discovery and permission policies still apply.
+
+## Install
+
+From the repository root:
+
+```bash
+bash install.sh
+```
+
+The default destination is `~/.agents/skills/optimize-skills`, the user skills location used by Codex. For Claude Code, select its personal skills location explicitly:
+
+```bash
+bash install.sh "$HOME/.claude/skills/optimize-skills"
+```
+
+A destination argument may be absolute or relative to the current directory. Use the directory name `optimize-skills` to match the skill's frontmatter name. If the host does not discover the skill immediately, restart its session.
+
+Installation creates an independent copy. The source checkout can subsequently be moved or removed; edits to the checkout do not change the installed skill until you reinstall.
+
+### What gets installed
+
+- `SKILL.md`, `references/`, and `scripts/`.
+- `assets/`, `LICENSE`, `LICENSE.*`, `NOTICE`, and `NOTICE.*`, when present.
+- Hidden resource files are included; `.DS_Store`, `__pycache__`, and `*.pyc` are excluded recursively.
+
+Repository-only material, including this README, `docs/`, tests, Git metadata, and the installer, is not installed. Source symlinks are preserved rather than dereferenced; inspect their targets before installing bundles containing links to external resources.
+
+### Updates and safety
+
+Update your checkout, then rerun the same install command. **The destination is installer-managed: reinstalling replaces local modifications and removes all extra or obsolete files**, including files previously protected by the old rsync exclusion rules. Keep customizations in the source checkout, not the installed copy.
+
+The installer refuses a symlink destination, a non-directory destination, overlapping source/destination paths, and unrecognized existing directories. Existing copies are recognized by an `optimize-skills` declaration in a regular `SKILL.md` plus `references/` and `scripts/` directories; this is an accidental-overwrite guard, not proof of provenance. Back up any local work before reinstalling.
+
+Files are copied into a temporary sibling directory and checked before the old installation is moved aside. If placement fails, the installer attempts to restore the old copy. If restoration is unsafe or fails, it reports the retained backup path and leaves it for recovery. A failed post-placement check likewise retains the old backup rather than discarding it.
+
+Run only one installer per destination at a time, and avoid editing the source during installation. Replacement uses two renames with a brief missing-directory window; it is not an atomic or power-loss-safe transaction. Successful installs remove their temporary backup.
+
+## Use
+
+In Claude Code:
+
+```text
+/optimize-skills /path/to/your-skill
+```
+
+In Codex:
+
+```text
+$optimize-skills /path/to/your-skill
+```
+
+You can also ask the agent to audit a particular skill. The host uses the description in [SKILL.md](./SKILL.md) to decide whether to activate it.
+
+The workflow:
+
+1. Reads the target skill, profiles its purpose, and checks its structure and behavior.
+2. Returns ranked findings, sourced lessons where needed, an edit plan, and verification prompts.
+3. Waits for approval before applying changes, then verifies the approved edits.
+
+The metrics tool is available separately:
+
+```bash
+python3 scripts/audit_metrics.py /path/to/your-skill
+python3 scripts/audit_metrics.py /path/to/your-skill --json
+```
+
+It checks frontmatter, Unicode line metrics, relative links, paths, and structural signals. It does not perform the full agent-led audit, and exit code zero alone does not mean the report contains no findings.
+
+## Verify an installation
+
+From the checkout used for installation:
+
+```bash
+bash install.sh --check
+# Or the same custom destination used during installation:
+bash install.sh --check "$HOME/.claude/skills/optimize-skills"
+```
+
+The check compares the expected runtime bundle against the installation, including extra entries, file contents, symlink targets, and executable status. It does not compare ownership, timestamps, or every permission bit. It returns zero for a match and nonzero for drift or errors; it never updates the installation, but briefly creates a temporary sibling bundle for comparison.
+
+Generated entries (`.DS_Store`, `__pycache__`, and `*.pyc`) are ignored recursively on both sides of the drift check, so running the installed Python tools or browsing the folder does not create false drift. They are still excluded and verified absent when building a new installation; other extra files remain drift.
+
+The generic metrics command `--diff-check DIR_A DIR_B` compares whole bundle trees with its own ignore rules. Do not use it to compare this source repository directly against a filtered installation; use the installer check instead.
+
+## Uninstall
+
+Remove only the destination used during installation. For the default location:
+
+```bash
+rm -r "$HOME/.agents/skills/optimize-skills"
+```
+
+For a custom destination, substitute that exact path. Uninstalling does not delete the source checkout.
+
+## Development and documentation
+
+Run the focused installation regression tests:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_install.py'
+```
+
+A development-only alternative is a symlink from the host's skill directory to this checkout. Both Codex and Claude Code document support for symlinked skill directories. This makes edits immediately visible and requires the checkout path to remain available; the copy installer deliberately refuses to overwrite such links.
+
+- [Skill workflow](./SKILL.md)
+- [Metrics tool](./scripts/audit_metrics.py)
+- [Audit checklist](./references/audit-checklist.md)
+- [Documentation and research](./docs/README.md)
+- Host setup: [Codex skills](https://learn.chatgpt.com/docs/build-skills), [Claude Code skills](https://code.claude.com/docs/en/skills)
+
+For help or contributions, open an issue or pull request on this repository's hosting service. Include the target skill, relevant findings or error output, and reproduction steps without credentials or private data. Keep installation changes covered by the focused regression tests.
+
+## License
+
+No license file is currently included. Do not assume an open-source license or redistribution permission; ask the repository owner before redistributing.

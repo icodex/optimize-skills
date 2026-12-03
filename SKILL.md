@@ -76,7 +76,8 @@ If the user asked for audit-only, terminate after this report.
 - Run the 4-dimensional verification prompts from Step 4.
 - For A/B regression tests, use neutral `candidate-a` / `candidate-b` paths, inspect the complete delivered files, and pair blind scores with deterministic per-defect assertions.
 - For version selection, use at least three blind judges and report a split verdict when they disagree; when a defect survives testing, create a targeted patch version and rerun only affected cases.
-- If both repo and installed copies exist, run `--diff-check` first (skip copying symlinks, escalate if pre-diverged), then sync the full directory and verify `identical`.
+- If repo and installed copies exist, skip symlinks and check drift before edits; escalate if diverged. After approval, sync and repeat the check.
+  - Prefer the repo's installer/check and runtime boundary; for this bundle use `bash install.sh --check [DESTINATION]`. Otherwise use `--diff-check` on matching bundle trees.
 
 ## Rules
 
@@ -97,4 +98,4 @@ If the user asked for audit-only, terminate after this report.
 ## Output
 
 - **Phase 4 (Audit)**: the 5-section report in conversation (or an artifact if requested), stopping for approval.
-- **Phase 5 (Apply)**: 3-way provenance log, `before -> after` metrics table, 4-dimensional verification results, and sync `diff-check` status.
+- **Phase 5 (Apply)**: 3-way provenance log, `before -> after` metrics table, 4-dimensional verification results, and sync check status (installer check when provided, else `--diff-check`).
