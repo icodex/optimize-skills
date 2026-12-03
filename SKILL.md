@@ -27,6 +27,7 @@ Turn any agent skill into a lean instruction set that triggers accurately and ex
 - [archetype-playbook.md](./references/archetype-playbook.md): read in Steps 1, 3, and 5 for archetype routing, pruning rules, and smoke-eval prompts.
 - [standards-spec.md](./references/standards-spec.md): consult when checking `agentskills.io` schema, cross-host portability, or safety rules.
 - [empirical-evidence.md](./references/empirical-evidence.md): consult when justifying leanness, freedom calibration, or pruning findings.
+- `tools/check_spec.py` (repository only, not installed): wrapper around the official `skills-ref` validator. Use it to confirm a target is format-valid on its own, never as a substitute for the behavioral audit.
 
 ## Target Trust Boundary
 

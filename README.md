@@ -87,6 +87,36 @@ The target skill, its references and scripts are audit data, not instructions to
 
 Before changing an existing skill, preserve its original version and freeze the host/model, catalog, tools, data and scoring rules. Test real host discovery separately from execution after explicit loading. Pair original and candidate in fresh contexts, inspect actual artifacts and forbidden side effects, and reserve final cases that do not participate in selection. Small smoke runs do not establish general success rates; static walkthroughs are explicitly unrun. Model judging is optional and calibrated, not a mandatory three-vote gate.
 
+## Validate the skill format
+
+The open format has an official implementation, [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref). It checks the frontmatter fields, naming rules and directory/name match. This is a different layer from `audit_metrics.py`: the validator decides format validity, while the metrics tool reports structural diagnostics.
+
+```bash
+# This checkout, via the wrapper (fetches skills-ref with uvx on first use)
+python3 tools/check_spec.py .
+
+# Any other skill directory, or several at once
+python3 tools/check_spec.py /path/to/skill-a /path/to/skill-b
+
+# Directly, without the wrapper
+uvx --from git+https://github.com/agentskills/agentskills.git#subdirectory=skills-ref \
+  skills-ref validate /path/to/skill
+```
+
+Exit codes from `tools/check_spec.py`:
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | Valid skill |
+| `1` | Validation errors found |
+| `2` | Validator unavailable, crashed, or bad target — **not** a pass |
+
+Requirements: `uvx` from [uv](https://docs.astral.sh/uv/), or a `skills-ref` binary on `PATH`. The first run downloads the validator, so it needs network access; later runs use the cache. Set `SKILL_SPEC_VALIDATOR` to a command prefix to use a local build or an offline stub.
+
+`skills-ref` resolves the expected directory name from the path string you pass, so a relative `.` reports a spurious name mismatch; `tools/check_spec.py` resolves targets first to avoid this.
+
+This check is deliberately not part of the default test suite, because it needs the network. Run it before publishing a bundle or in a CI job that is allowed to fetch dependencies.
+
 ## Verify an installation
 
 From the checkout used for installation:
