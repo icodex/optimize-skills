@@ -11,10 +11,16 @@ jobs:
     name: Offline checks
     runs-on: ubuntu-latest
     steps:
+      # The format check compares the directory name with the skill name, so the
+      # checkout path must be the skill's own name, not whatever the runner or a
+      # local clone happens to use.
       - uses: actions/checkout@v4
+        with:
+          path: optimize-skills
 
       # No network beyond checkout: unit tests, installer tests and static checks.
       - name: Run offline checks
+        working-directory: optimize-skills
         run: bash tools/ci.sh
 
   format:
@@ -22,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: optimize-skills
 
       # uv is installed directly rather than through a third-party action, so
       # this job does not depend on the instance proxying that action.
@@ -31,6 +39,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Validate the skill format
+        working-directory: optimize-skills
         # Exit 2 (validator unavailable or crashed) fails the job on purpose:
         # a missing tool must never be read as a passing verdict.
         run: python3 tools/check_spec.py .

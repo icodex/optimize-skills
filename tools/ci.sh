@@ -20,6 +20,17 @@ done
 cd "$REPO" || exit 2
 export PYTHONDONTWRITEBYTECODE=1
 
+# The format validator compares the directory name with the frontmatter name.
+# A differently named clone (e.g. "repo") is a setup error, not a skill defect.
+expected_dir="$(sed -n 's/^name: *//p' SKILL.md | head -1 | tr -d '"'"'"' ')"
+if [[ -n "$expected_dir" && "${REPO##*/}" != "$expected_dir" ]]; then
+  printf 'error: checkout directory is %s but SKILL.md declares name %s\n' \
+    "${REPO##*/}" "$expected_dir" >&2
+  printf 'hint: rename the directory or clone into %s; the format check requires the match\n' \
+    "$expected_dir" >&2
+  exit 2
+fi
+
 failed=0
 run() {
   local label="$1"; shift
