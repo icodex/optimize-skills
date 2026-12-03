@@ -145,15 +145,20 @@ For a custom destination, substitute that exact path. Uninstalling does not dele
 
 ## Development and documentation
 
-Run the focused installation regression tests:
+Run every check that CI runs:
+
+```bash
+bash tools/ci.sh            # offline: all tests, no network
+bash tools/ci.sh --online   # also validate the skill format
+bash tools/ci.sh --list     # print the discovered test files
+```
+
+`tools/ci.sh` discovers `tests/test_*.py` automatically, so a new test file needs no edit here or in `.gitea/workflows/ci.yml`. It exits 2 when no test file exists rather than reporting a pass with nothing to run.
+
+Run a single suite directly:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_install.py'
-```
-
-Run focused metrics boundary and CLI regression tests:
-
-```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_audit_metrics.py'
 ```
 

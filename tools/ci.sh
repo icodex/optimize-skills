@@ -3,16 +3,22 @@
 #
 #   tools/ci.sh           offline checks only (no network)
 #   tools/ci.sh --online  also validate the skill format with skills-ref
+#   tools/ci.sh --list    print the discovered test files and exit
+#
+# Every tests/test_*.py file is discovered automatically, so adding a test file
+# needs no edit here or in the workflow.
 #
 # Exit codes: 0 all selected checks passed, 1 a check failed, 2 setup problem.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ONLINE=0
+LIST=0
 for arg in "$@"; do
   case "$arg" in
     --online) ONLINE=1 ;;
-    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --list) LIST=1 ;;
+    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'error: unknown argument: %s\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -31,6 +37,19 @@ if [[ -n "$expected_dir" && "${REPO##*/}" != "$expected_dir" ]]; then
   exit 2
 fi
 
+shopt -s nullglob
+test_files=(tests/test_*.py)
+
+if (( ${#test_files[@]} == 0 )); then
+  printf 'error: no tests/test_*.py found; refusing to report a pass with nothing to run\n' >&2
+  exit 2
+fi
+
+if (( LIST )); then
+  printf '%s\n' "${test_files[@]##*/}"
+  exit 0
+fi
+
 failed=0
 run() {
   local label="$1"; shift
@@ -44,9 +63,11 @@ run() {
   fi
 }
 
-run "metrics tests"        python3 -m unittest discover -s tests -p 'test_audit_metrics.py'
-run "spec-checker tests"   python3 -m unittest discover -s tests -p 'test_check_spec.py'
-run "installer tests"      python3 -m unittest discover -s tests -p 'test_install.py'
+# One suite per file keeps a failure attributed to its own file.
+for file in "${test_files[@]}"; do
+  name="${file##*/}"
+  run "$name" python3 -m unittest discover -s tests -p "$name"
+done
 
 if (( ONLINE )); then
   run "skill format (skills-ref)" python3 tools/check_spec.py .
