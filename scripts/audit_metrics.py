@@ -23,6 +23,9 @@ EN_VAGUE_RE = re.compile(
 )
 CN_VAGUE_TERMS = ("无明显", "合理", "必要时", "简明", "适当", "尽量")
 NON_SKILL_NAMES = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE.md"}
+# Text fields whose silent truncation changes discovery; tool lists are excluded
+# because a trailing comment there leaves the tool list itself intact.
+ROUTING_FIELDS = {"name", "description", "compatibility"}
 
 
 def _is_ignored(path: Path) -> bool:
@@ -58,6 +61,19 @@ def resolve_target(raw_target: str) -> tuple[Path, Path, list[str]]:
     if target.name in NON_SKILL_NAMES:
         warnings.append(f"non_skill_doc: '{target.name}' does not look like a skill file")
     return target.parent, target, warnings
+
+
+def strip_scalar_comment(value: str) -> str:
+    """Drop a YAML inline comment and surrounding quotes from one scalar value."""
+    value = value.strip()
+    if value[:1] in ("'", '"'):
+        quote = value[0]
+        end = value.find(quote, 1)
+        if end != -1:
+            return value[1:end]
+        return value.strip("'\"")
+    comment = re.search(r"\s#", value)
+    return (value[: comment.start()] if comment else value).strip("'\"")
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int, list[str]]:
@@ -121,10 +137,10 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int, list[str]]
                     continue
                 if nxt.startswith((" ", "\t")) or nxt_strip.startswith("- "):
                     if nxt_strip.startswith("- "):
-                        items.append(nxt_strip[2:].strip().strip("\"'"))
+                        items.append(strip_scalar_comment(nxt_strip[2:]))
                     elif ":" in nxt_strip:
                         sk, sv = nxt_strip.split(":", 1)
-                        submap[sk.strip()] = sv.strip().strip("\"'")
+                        submap[sk.strip()] = strip_scalar_comment(sv)
                     i += 1
                 else:
                     break
@@ -133,9 +149,9 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int, list[str]]
 
         if val.startswith("[") and val.endswith("]"):
             inner = val[1:-1].strip()
-            fields[key] = [x.strip().strip("\"'") for x in inner.split(",") if x.strip()]
+            fields[key] = [strip_scalar_comment(x) for x in inner.split(",") if x.strip()]
         else:
-            fields[key] = val.strip("\"'")
+            fields[key] = strip_scalar_comment(val)
         i += 1
 
     return fields, end_idx + 1, errors
@@ -187,9 +203,10 @@ def validate_frontmatter(
         errors.append(f"compatibility_too_long: {len(compat)} chars (max 500)")
 
     if "allowed_tools" in fields:
-        errors.append(
-            "spec_error: use hyphenated 'allowed-tools' (space-separated string per agentskills.io); "
-            "underscore 'allowed_tools' is silently ignored by agentskills.io and Claude Code"
+        warnings.append(
+            "allowed_tools_portability: 'allowed_tools' is not the portable hyphenated "
+            "'allowed-tools' key and support varies by host; use 'allowed-tools' instead. "
+            "Declaring tools is a request, not proof that the host authorized them."
         )
         raw_legacy = fields["allowed_tools"]
         if isinstance(raw_legacy, list):
@@ -294,12 +311,10 @@ def analyze_markdown_file(path: Path, is_primary: bool, fm_end_line: int = 0) ->
     size_status = "n/a"
     if is_primary:
         total = len(lines)
-        if total > 500:
-            size_status = "blocker"
-        elif total > 300:
-            size_status = "concern"
+        if total >= 500:
+            size_status = "review_recommended"
         else:
-            size_status = "ok"
+            size_status = "within_recommendation"
 
     return {
         "file": str(path),
@@ -331,11 +346,38 @@ def list_bundle_files(skill_root: Path, subdir: str) -> list[str]:
     return out
 
 
+def inline_comment_truncations(text: str) -> list[str]:
+    """Report frontmatter plain scalars whose value is cut by an unquoted ' #' comment."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return []
+    out: list[str] = []
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        if line.startswith((" ", "\t", "-")) or ":" not in line:
+            continue
+        key, raw_val = line.split(":", 1)
+        val = raw_val.strip()
+        if val[:1] in ("'", '"') or val in (">", ">-", "|", "|-", ""):
+            continue
+        comment = re.search(r"\s#", val)
+        if comment and key.strip() in ROUTING_FIELDS:
+            kept = val[: comment.start()].strip()
+            out.append(
+                f"frontmatter_inline_comment: '{key.strip()}' is an unquoted scalar; "
+                f"YAML treats ' #' as a comment start, so the loaded value ends at "
+                f"'{kept}'. Quote the value or escape the '#'."
+            )
+    return out
+
+
 def audit_target(raw_target: str) -> dict[str, Any]:
     skill_root, primary_file, target_warnings = resolve_target(raw_target)
     primary_text = primary_file.read_text(encoding="utf-8")
     fm_fields, fm_end_line, fm_errors = parse_frontmatter(primary_text)
     fm_result = validate_frontmatter(fm_fields, fm_errors, primary_file, skill_root)
+    fm_result["warnings"].extend(inline_comment_truncations(primary_text))
 
     ref_files = list_bundle_files(skill_root, "references")
     script_files = list_bundle_files(skill_root, "scripts")
@@ -357,10 +399,26 @@ def audit_target(raw_target: str) -> dict[str, Any]:
                         {"file": rel_ref, "line": link["line"], "target": link["target"]}
                     )
 
+    analysis_scope = {
+        "frontmatter": (
+            "limited YAML subset parsed with stdlib heuristics; not full YAML validation"
+        ),
+        "links": (
+            "inline ./ and ../ Markdown links only, outside triple-backtick fences; "
+            "other link syntaxes are not checked"
+        ),
+        "deep_nesting": (
+            "reference link candidates, not a proven reachability graph from SKILL.md"
+        ),
+        "runtime": "static text analysis only; no runtime behavior certification",
+        "exit_code": "zero means the report was generated, not that the target is clean",
+    }
+
     return {
         "target_root": str(skill_root),
         "primary_file": str(primary_file),
         "target_warnings": target_warnings,
+        "analysis_scope": analysis_scope,
         "inventory": {
             "references": ref_files,
             "scripts": script_files,
@@ -387,6 +445,10 @@ def print_human_report(report: dict[str, Any]) -> None:
     if report["target_warnings"]:
         print(f"- Target warnings: {', '.join(report['target_warnings'])}")
 
+    print("\n## Analysis Scope")
+    for key, text in report["analysis_scope"].items():
+        print(f"- {key}: {text}")
+
     print("\n## Frontmatter")
     print(f"- Errors: {len(fm['errors'])}")
     for err in fm["errors"]:
@@ -402,6 +464,16 @@ def print_human_report(report: dict[str, Any]) -> None:
             f"- Lines: total={m['total_lines']}, non_empty={m['non_empty_lines']}, "
             f"size_status={m['size_status']}"
         )
+        if m["size_status"] == "review_recommended":
+            print(
+                "- Size guidance (non-blocking): recommendation is under 500 lines; "
+                "length alone is not an execution blocker"
+            )
+        elif m["size_status"] == "within_recommendation":
+            print(
+                "- Size guidance (non-blocking): within the under-500-line recommendation; "
+                "this is a guideline, not a pass/fail certification"
+            )
         print(
             f"- Unicode chars: median={m['median_chars']}, max={m['max_chars']}, "
             f"ratio={m['max_to_median_ratio']}x (spike >= {m['density_threshold']})"

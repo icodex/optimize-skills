@@ -5,17 +5,17 @@ Three-axis rubric for `optimize-skills`. Every item maps an observable symptom t
 ## Axis 1 — Spec, Triggering & Progressive Disclosure
 
 1. **Frontmatter validity** (`standards-spec.md`)
-   - Symptom: missing `---`, invalid `name`, `description` >1024 chars, `compatibility` >500 chars, or `allowed_tools` underscore key.
-   - Fix: align to `agentskills.io` schema and match `name` to directory.
+   - Symptom: missing `---`, invalid `name`, `description` >1024 chars, `compatibility` >500 chars, `allowed_tools` underscore key, or an unquoted `#` in a plain scalar. YAML starts a comment at whitespace + `#`, so `description: Use only for a single #RRGGBB color` loads as `Use only for a single` and silently drops the rest, including negative routing. Check this by reading the raw text whenever no command tool is available.
+   - Fix: align to the intended format contract and match `name` to directory. Quote a scalar that must contain ` #`, and re-read the intended value, not the truncated prefix. The underscore key is a portability warning; check host support rather than assuming ignored fields or blocked execution.
 2. **Trigger & negative routing contract**
    - Symptom: `description` lacks What, When (explicit + implicit intents), or Don't-use-when boundaries.
-   - Fix: rewrite in third person with explicit negative routing.
+   - Fix: authoring guidance recommends third person and explicit negative routing; treat these as quality recommendations, not YAML schema constraints.
 3. **3-tier progressive disclosure**
-   - Symptom: `SKILL.md` is 301–500 lines (`concern`) or >500 lines (`blocker`), or embeds bulky tables/examples inline.
-   - Fix: extract heavy details into 1-hop `./references/` and keep core skeleton in top ~100 lines.
+   - Symptom: `SKILL.md` is 500+ lines (`review_recommended`) or embeds bulky tables/examples inline. Length is a context-budget diagnostic; it never becomes a `blocker` or `concern` on line count alone.
+   - Fix: recommend extracting heavy details into 1-hop `./references/` and keeping the core skeleton in the top ~100 lines.
 4. **Portability & link integrity**
    - Symptom: dead `./` links, 2+ hop reference chains, absolute machine paths, or unguarded host-specific tools/URIs.
-   - Fix: use `./` relative paths, 1-hop references, and capability phrasing with fallbacks.
+   - Fix: repair broken required paths. Relative links without `./` are valid; direct resource links and capability-based tool phrasing are navigation/portability recommendations, not schema constraints.
 
 ## Axis 2 — Executable Structure, Freedom & Leanness
 
@@ -40,7 +40,7 @@ Three-axis rubric for `optimize-skills`. Every item maps an observable symptom t
 7. **4-way contradiction & SSOT drift**
    - Symptom: mismatches across `allowed-tools` vs actions, duplicated numbers,
      frontmatter vs body/references, or confirm vs autonomous rules.
-   - Fix: define thresholds once (SSOT) and resolve conflicts by scoping.
+   - Fix: define thresholds once (SSOT) and resolve conflicts by scoping. When `allowed-tools` is involved, compare against host preapproval and deny policy, not against a presumed allowlist.
 8. **Vague predicate without criteria**
    - Symptom: unmeasurable terms (EN: `reasonable`, `appropriate`, `as needed`,
      `no obvious`, `solid`, `concise`, `clean`; CN: `无明显`, `合理`, `必要时`, `简明`, `适当`, `尽量`).
@@ -64,7 +64,7 @@ Consult `archetype-playbook.md` to activate only applicable traits (score inacti
   4. Partial failure recovery and idempotent resume/retry.
   5. Concurrent conflict or pre-existing state drift handling.
 - **Write / Shell / External-Data trait (Safety & Permissions)**:
-  6. Destructive-action gating and `allowed-tools` alignment.
+  6. Destructive-action gating, and permissions checked against host preapproval/deny semantics (not `allowed-tools` as an allowlist).
   7. Untrusted external content treated as data (anti-indirect-prompt-injection) and secret non-leakage.
 
 ## Explicit Scoring, Severity & Research Rubrics
@@ -76,13 +76,19 @@ Consult `archetype-playbook.md` to activate only applicable traits (score inacti
 - `N/A (reason)`: trait is inactive for this archetype.
 
 ### Severity Scale (Findings)
-- `blocker`: breaks execution, causes data/state hazard, introduces spec/internal contradiction, or misses core job.
-- `concern`: weakens reliability, omits active failure guard, causes trigger drift, or bloats context budget.
-- `nit`: clarity, portability, or formatting polish with low execution risk.
+Severity names the actual failure a finding implies; a metric, length, or style preference alone never earns `blocker` or `concern`.
+- `blocker`: demonstrated execution break, data/state hazard, missing core job, or violation of a required format/output contract. Name the affected contract or host; a portability defect is not proof that a lenient host refuses to load.
+- `concern`: weakens reliability, omits an active failure guard, or causes trigger drift, with the failure mode stated.
+- `nit`: clarity, portability, or formatting polish with low execution risk. Length over 500 lines, an unsupported `allowed_tools` key, 2+ hop references, or a missing third-person description default here as recommendations unless a real failure is shown.
+
+### Verification Scope
+- Distinguish host discovery (did the description cause selection in a real catalog?) from forced-load execution (was the skill's process correct?) and from task outcome.
+- 3–5 prompts are smoke coverage only; scale trials, judges, and manual review to change risk and claim strength, and never convert smoke passes into a success rate.
+- Explicit invocation and static walkthrough are reported separately and are not discovery or behavior proof; mark an unrun walkthrough as `[static walkthrough — no subagent runner]` and "not measured".
 
 ### External Research Trigger
 - Run research ONLY when a `blocker` or `concern` involves unfamiliar domain failure modes.
-- Batch open questions to at most 1 scoped search/research call per domain.
+- Batch related questions per domain, and stop once the evidence is sufficient for the finding; there is no fixed search cap.
 - If offline or research fails, keep auditing and tag the gap `[unverified — external research unavailable]`.
 
 ## Worked Examples
