@@ -186,4 +186,4 @@ For help or contributions, open an issue or pull request on this repository's ho
 
 ## License
 
-No license file is currently included. Do not assume an open-source license or redistribution permission; ask the repository owner before redistributing.
+This project is licensed under the [MIT License](./LICENSE).
